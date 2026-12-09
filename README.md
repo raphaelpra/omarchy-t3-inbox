@@ -2,6 +2,12 @@
 
 How many [T3 Code](https://t3.codes) threads wait on you, in the Omarchy bar: threads not settled and not snoozed, on this machine and on your other T3 machines over ssh.
 
+![T3 Inbox panel: 7 threads waiting across a laptop and a server, with running and snoozed counts](preview.png)
+
+![The bar widget: T3 mark and count](docs/bar.png)
+
+_Screenshots use the built-in demo data (`demo` setting)._
+
 - **Bar:** T3 mark + count of waiting threads. Hover: waiting · snoozed · running.
 - **Click:** a panel with the running and snoozed counts, then the waiting threads per machine (● running, 󰐃 pinned). A row opens that thread in the T3 Code desktop app (`t3code://threads/<environment>/<thread>`). `s` or the footer shows snoozed threads with their wake time.
 - **Right click** (or Enter in the panel): focus the T3 Code window, or launch it.
@@ -31,6 +37,8 @@ omarchy plugin remove prasquier.t3-inbox
 
 It writes nothing anywhere, so there is nothing else to clean.
 
+The T3 mark comes from T3 Code's own repository (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Settings
 
 | Key | Default | |
@@ -39,6 +47,7 @@ It writes nothing anywhere, so there is nothing else to clean.
 | `interval` | `30` | refresh interval, seconds (min 5) |
 | `windowClass` | `com.t3tools.T3Code` | window focused on right click |
 | `desktopId` | `com.t3tools.T3Code` | desktop entry launched when no window exists |
+| `demo` | `false` | made-up threads instead of T3's data, to try it out |
 
 ## How it reads T3
 

@@ -4,7 +4,9 @@
 Read-only: opens T3's statev2.sqlite with mode=ro locally, and runs `sqlite3 -readonly -json`
 over ssh (BatchMode) on each remote. Never writes anything.
 
-Usage: t3-inbox-status [label=ssh-target ...]
+Usage: t3-inbox-status [--demo] [label=ssh-target ...]
+
+--demo prints made-up threads instead of reading T3 (for screenshots and trying it out).
 """
 import json
 import os
@@ -116,7 +118,49 @@ def machine(label, fn, *args):
         return {"label": label, "ok": False, "error": type(e).__name__, "threads": [], "awake": 0, "snoozed": 0}
 
 
+DEMO = {
+    "laptop": [
+        ("Fix flaky checkout test", False, True, False),
+        ("Review onboarding copy", False, False, True),
+        ("Draft Q1 roadmap notes", False, False, False),
+        ("Pick a charting library", False, False, False),
+        ("Renew TLS certificates", True, False, False),
+        ("Write release notes for 2.4", True, False, False),
+    ],
+    "server": [
+        ("Migrate backups to new bucket", False, True, False),
+        ("Answer support ticket about exports", False, False, False),
+        ("Clean up stale preview deployments", False, False, False),
+        ("Rotate API keys", True, False, False),
+        ("Benchmark the search index", True, False, False),
+        ("Plan the database upgrade", True, False, False),
+    ],
+}
+
+
+def demo():
+    from datetime import timedelta
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    machines = []
+    for m, (label, rows) in enumerate(DEMO.items()):
+        threads = []
+        for i, (title, snoozed, running, pinned) in enumerate(rows):
+            wake = now + timedelta(days=1 + i % 3, hours=9 - now.hour) if snoozed else None
+            threads.append({
+                "id": f"demo-{m}-{i}", "title": title, "snoozed": snoozed,
+                "snoozedUntil": wake.isoformat().replace("+00:00", "Z") if wake else None,
+                "pinned": pinned, "running": running, "updatedAt": "", "url": "",
+            })
+        machines.append({"label": label, "ok": True, "threads": threads,
+                         "awake": sum(not t["snoozed"] for t in threads),
+                         "snoozed": sum(t["snoozed"] for t in threads)})
+    return machines
+
+
 def main(argv):
+    if "--demo" in argv:
+        machines = demo()
+        return report(machines)
     host = re.sub(r"[^A-Za-z0-9_.-]", "", os.uname().nodename)[:32]
     machines = [machine(host or "local", local)]
     for spec in argv:
@@ -124,6 +168,10 @@ def main(argv):
         if not sep or not LABEL_RE.match(label) or not TARGET_RE.match(target):
             continue
         machines.append(machine(label, remote, target))
+    report(machines)
+
+
+def report(machines):
     print(json.dumps({
         "awake": sum(m["awake"] for m in machines),
         "snoozed": sum(m["snoozed"] for m in machines),

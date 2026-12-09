@@ -32,6 +32,8 @@ Panel {
     readonly property var remotes: String(setting("remotes", "")).split(/\s+/).filter(function(s) {
         return /^[A-Za-z0-9_.-]{1,32}=[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,127}$/.test(s)
     })
+    // `demo`: made-up threads, to try the widget or take screenshots.
+    readonly property bool demo: setting("demo", false) === true
     readonly property string windowClass: String(setting("windowClass", "com.t3tools.T3Code"))
     readonly property string desktopId: String(setting("desktopId", "com.t3tools.T3Code"))
     readonly property int pollIntervalMs: {
@@ -339,7 +341,7 @@ Panel {
 
     Process {
         id: poller
-        command: [root.scriptPath].concat(root.remotes)
+        command: [root.scriptPath].concat(root.demo ? ["--demo"] : root.remotes)
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: root.applyOutput(text)
