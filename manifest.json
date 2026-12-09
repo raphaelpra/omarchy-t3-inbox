@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "prasquier.t3-inbox",
   "name": "T3 Inbox",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Raphael Prasquier",
   "license": "MIT",
   "description": "One number in your bar: the T3 Code threads waiting on you, across your machines. No setup, a glance rather than a dashboard.",

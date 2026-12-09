@@ -25,5 +25,9 @@
     "one": "%1 snoozed thread",
     "other": "%1 snoozed threads"
   },
-  "panel.summary": "● %1 running · %2 snoozed"
+  "panel.summary": "● %1 running · %2 snoozed",
+  "panel.more": {
+    "one": "%1 more thread not listed",
+    "other": "%1 more threads not listed"
+  }
 }

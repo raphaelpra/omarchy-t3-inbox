@@ -53,7 +53,7 @@ The T3 mark comes from T3 Code's own repository (MIT); see [THIRD_PARTY_NOTICES.
 
 ## How it reads T3
 
-`t3-inbox-status` (Python 3, stdlib only) opens `$T3CODE_HOME/userdata/statev2.sqlite` (default `~/.t3`) read-only and lists top-level threads whose `settledOverride` is not `settled`; subagent threads stay out. Remotes run the same query with `sqlite3 -readonly -json` over ssh. It never writes T3's state. Tested with T3 Code 0.1.14; T3's database may change in any update.
+`t3-inbox-status` (Python 3, stdlib only) opens `$T3CODE_HOME/userdata/statev2.sqlite` (default `~/.t3`) read-only and lists top-level threads whose `settledOverride` is not `settled`; subagent threads stay out. Counts are computed in SQLite over all of them; the list itself is capped at 500 rows with fields cut to size inside the query, and a remote answer is read against a 1 MiB budget. Remotes run the same query with `sqlite3 -readonly -json` over ssh. It never writes T3's state. Tested with T3 Code 0.1.14; T3's database may change in any update.
 
 Dependencies: `python3`, `ssh` and remote `sqlite3` for remotes, `gio`, `gtk-launch`, `omarchy-launch-or-focus` (all ship with Omarchy).
 

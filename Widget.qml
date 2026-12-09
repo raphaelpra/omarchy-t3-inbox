@@ -294,7 +294,7 @@ Panel {
                                 text: machine.modelData.ok
                                       ? strings.t("panel.machine").arg(String(machine.modelData.label))
                                             .arg(Commons.I18n.formatNumber(machine.modelData.awake))
-                                            .arg(Commons.I18n.formatNumber(machine.awakeThreads.filter(function(t) { return t.running }).length))
+                                            .arg(Commons.I18n.formatNumber(Number(machine.modelData.running) || 0))
                                             .arg(Commons.I18n.formatNumber(machine.modelData.snoozed))
                                       : strings.t("panel.offline").arg(String(machine.modelData.label))
                                 foreground: root.foreground
@@ -316,6 +316,16 @@ Panel {
                             Repeater {
                                 model: root.showSnoozed ? (machine.modelData.threads || []).filter(function(t) { return t.snoozed }) : []
                                 delegate: ThreadRow { required property var modelData; thread: modelData }
+                            }
+
+                            // The list is capped; the counts above stay exact.
+                            Label {
+                                visible: (Number(machine.modelData.truncated) || 0) > 0
+                                width: parent.width
+                                leftPadding: Style.space(6)
+                                text: strings.tn("panel.more", Number(machine.modelData.truncated) || 0)
+                                      .arg(Commons.I18n.formatNumber(Number(machine.modelData.truncated) || 0))
+                                color: root.dim
                             }
                         }
                     }

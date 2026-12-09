@@ -25,5 +25,9 @@
     "one": "%1 thread endormi",
     "other": "%1 threads endormis"
   },
-  "panel.summary": "● %1 en cours · %2 endormis"
+  "panel.summary": "● %1 en cours · %2 endormis",
+  "panel.more": {
+    "one": "%1 thread de plus non listé",
+    "other": "%1 threads de plus non listés"
+  }
 }
