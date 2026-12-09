@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Print the T3 Code Inbox (threads not settled) of this machine and of ssh remotes, as one JSON line.
+
+Read-only: opens T3's statev2.sqlite with mode=ro locally, and runs `sqlite3 -readonly -json`
+over ssh (BatchMode) on each remote. Never writes anything.
+
+Usage: t3-inbox-status [label=ssh-target ...]
+"""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+# One row per top-level thread not settled (subagents stay out), with its latest run status.
+SQL = """
+select t.thread_id as id,
+       t.title as title,
+       json_extract(t.payload_json, '$.snoozedUntil') as snoozedUntil,
+       json_extract(t.payload_json, '$.pinnedAt') as pinnedAt,
+       t.updated_at as updatedAt,
+       (select r.status from orchestration_v2_projection_runs r
+         where r.thread_id = t.thread_id order by r.ordinal desc limit 1) as status
+  from orchestration_v2_projection_threads t
+ where t.deleted_at is null and t.archived_at is null
+   and coalesce(json_extract(t.payload_json, '$.settledOverride'), '') <> 'settled'
+   and json_extract(t.payload_json, '$.lineage.parentThreadId') is null
+"""
+TARGET_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,127}$")
+LABEL_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+MAX_THREADS = 500
+RUNNING = {"preparing", "queued", "starting", "running", "waiting"}
+
+
+def t3_home():
+    return os.environ.get("T3CODE_HOME") or os.path.expanduser("~/.t3")
+
+
+def clean(rows, env_id):
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    out = []
+    for r in rows[:MAX_THREADS]:
+        tid = str(r.get("id") or "")[:256]
+        snooze = r.get("snoozedUntil")
+        snoozed = isinstance(snooze, str) and snooze > now
+        out.append({
+            "id": tid,
+            "title": str(r.get("title") or "")[:200],
+            "snoozed": snoozed,
+            "snoozedUntil": snooze[:32] if snoozed else None,
+            "pinned": bool(r.get("pinnedAt")),
+            "running": str(r.get("status") or "") in RUNNING,
+            "updatedAt": str(r.get("updatedAt") or "")[:32],
+            "url": f"t3code://threads/{env_id}/{tid}" if env_id and tid else "",
+        })
+    # Awake first, pinned first, then most recently touched.
+    out.sort(key=lambda t: t["updatedAt"], reverse=True)
+    out.sort(key=lambda t: (t["snoozed"], not t["pinned"]))
+    return out
+
+
+def local():
+    home = t3_home()
+    db = os.path.join(home, "userdata", "statev2.sqlite")
+    env_id = read_env_id(os.path.join(home, "userdata", "environment-id"))
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = [dict(r) for r in con.execute(SQL)]
+    finally:
+        con.close()
+    return clean(rows, env_id)
+
+
+def read_env_id(path):
+    try:
+        with open(path) as f:
+            v = f.read(64).strip()
+        return v if re.fullmatch(r"[A-Za-z0-9-]{1,64}", v) else ""
+    except OSError:
+        return ""
+
+
+def remote(target):
+    script = (
+        'h="${T3CODE_HOME:-$HOME/.t3}"; cat "$h/userdata/environment-id"; echo; '
+        'sqlite3 -readonly -json "$h/userdata/statev2.sqlite" "$1"'
+    )
+    p = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "--", target,
+         "sh -c " + shquote(script) + " sh " + shquote(SQL)],
+        capture_output=True, timeout=15, check=True,
+    )
+    raw = p.stdout[:8 * 1024 * 1024].decode("utf-8", "replace")
+    env_line, _, body = raw.partition("\n")
+    env_id = env_line.strip() if re.fullmatch(r"[A-Za-z0-9-]{1,64}", env_line.strip()) else ""
+    rows = json.loads(body) if body.strip() else []
+    if not isinstance(rows, list):
+        raise ValueError("unexpected payload")
+    return clean([r for r in rows if isinstance(r, dict)], env_id)
+
+
+def shquote(s):
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def machine(label, fn, *args):
+    try:
+        threads = fn(*args)
+        return {"label": label, "ok": True, "threads": threads,
+                "awake": sum(not t["snoozed"] for t in threads),
+                "snoozed": sum(t["snoozed"] for t in threads)}
+    except Exception as e:  # report, never crash the bar
+        return {"label": label, "ok": False, "error": type(e).__name__, "threads": [], "awake": 0, "snoozed": 0}
+
+
+def main(argv):
+    host = re.sub(r"[^A-Za-z0-9_.-]", "", os.uname().nodename)[:32]
+    machines = [machine(host or "local", local)]
+    for spec in argv:
+        label, sep, target = spec.partition("=")
+        if not sep or not LABEL_RE.match(label) or not TARGET_RE.match(target):
+            continue
+        machines.append(machine(label, remote, target))
+    print(json.dumps({
+        "awake": sum(m["awake"] for m in machines),
+        "snoozed": sum(m["snoozed"] for m in machines),
+        "running": sum(t["running"] and not t["snoozed"] for m in machines for t in m["threads"]),
+        "offline": [m["label"] for m in machines if not m["ok"]],
+        "machines": machines,
+    }, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

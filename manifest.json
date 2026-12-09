@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "prasquier.t3-inbox",
+  "name": "T3 Inbox",
+  "version": "1.0.0",
+  "author": "Raphael Prasquier",
+  "license": "MIT",
+  "description": "How many T3 Code threads wait on you (not settled, not snoozed), on this machine and over ssh on your other T3 machines.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Widget.qml" },
+  "barWidget": {
+    "displayName": "T3 Inbox",
+    "description": "Count of awake, unsettled T3 Code threads. Click: list per machine, a row opens the thread. Right click: focus T3 Code.",
+    "category": "AI",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "remotes": "",
+      "interval": 30,
+      "windowClass": "com.t3tools.T3Code",
+      "desktopId": "com.t3tools.T3Code"
+    },
+    "schema": [
+      { "key": "remotes", "type": "string", "label": "Remote T3 machines (label=ssh-target, space-separated)" },
+      { "key": "interval", "type": "integer", "label": "Refresh interval (seconds)" },
+      { "key": "windowClass", "type": "string", "label": "T3 Code window class" },
+      { "key": "desktopId", "type": "string", "label": "T3 Code desktop entry" }
+    ]
+  }
+}

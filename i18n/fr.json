@@ -1,0 +1,13 @@
+{
+  "tooltip.unknown": "T3 Inbox : pas encore lue",
+  "tooltip.awake": { "one": "%1 thread en attente", "other": "%1 threads en attente" },
+  "tooltip.snoozed": { "one": "%1 endormi", "other": "%1 endormis" },
+  "tooltip.running": { "one": "%1 en cours", "other": "%1 en cours" },
+  "tooltip.offline": "Injoignable : %1",
+  "panel.title": { "one": "%1 thread en attente", "other": "%1 threads en attente" },
+  "panel.open": "Ouvrir T3 Code",
+  "panel.machine": "%1 · %2 en attente · %3 endormis",
+  "panel.offline": "%1 · injoignable",
+  "panel.empty": "Rien en attente",
+  "panel.snoozed": { "one": "%1 thread endormi", "other": "%1 threads endormis" }
+}
