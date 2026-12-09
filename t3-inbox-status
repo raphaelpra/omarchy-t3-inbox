@@ -17,7 +17,8 @@ import sys
 import threading
 from datetime import datetime, timezone
 
-# Top-level threads not settled (subagents stay out). Counts come from window functions,
+# Top-level threads not settled, as T3's sidebar lists them: subagents and threads
+# delegated from another thread stay out (T3 shows them under their parent). Counts come from window functions,
 # computed over every matching thread before LIMIT, so they stay exact; only the listed
 # rows are capped, and every field is cut to size inside SQLite.
 MAX_THREADS = 500
@@ -34,6 +35,7 @@ with inbox as (
    where t.deleted_at is null and t.archived_at is null
      and coalesce(json_extract(t.payload_json, '$.settledOverride'), '') <> 'settled'
      and json_extract(t.payload_json, '$.lineage.parentThreadId') is null
+     and json_extract(t.payload_json, '$.delegatedFrom') is null
 ), tagged as (
   select *,
          coalesce(snoozedUntil > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 0) as snoozed,
@@ -49,7 +51,7 @@ select substr(id, 1, 256) as id,
        sum(snoozed) over () as snoozedTotal,
        sum(running and not snoozed) over () as runningTotal
   from tagged
- order by snoozed, pinned desc, updatedAt desc
+ order by snoozed, running, pinned desc, updatedAt desc
  limit {MAX_THREADS}
 """
 TARGET_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,127}$")
@@ -83,11 +85,12 @@ def summarize(rows, env_id):
             "url": f"t3code://threads/{env_id}/{tid}" if env_id and tid else "",
         })
     snoozed = int(first.get("snoozedTotal") or 0)
+    running = int(first.get("runningTotal") or 0)
     return {
         "threads": threads,
-        "awake": total - snoozed,
+        "waiting": total - snoozed - running,  # T3's inbox: neither working nor snoozed
+        "running": running,
         "snoozed": snoozed,
-        "running": int(first.get("runningTotal") or 0),
         "truncated": max(0, total - len(threads)),
     }
 
@@ -157,7 +160,7 @@ def machine(label, fn, *args):
         return {"label": label, "ok": True, **fn(*args)}
     except Exception as e:  # report, never crash the bar
         return {"label": label, "ok": False, "error": type(e).__name__, "threads": [],
-                "awake": 0, "snoozed": 0, "running": 0, "truncated": 0}
+                "waiting": 0, "running": 0, "snoozed": 0, "truncated": 0}
 
 
 DEMO = {
@@ -193,10 +196,11 @@ def demo():
                 "snoozedUntil": wake.isoformat().replace("+00:00", "Z") if wake else None,
                 "pinned": pinned, "running": running, "updatedAt": "", "url": "",
             })
+        threads.sort(key=lambda t: (t["snoozed"], t["running"], not t["pinned"]))  # same order as the SQL
         machines.append({"label": label, "ok": True, "threads": threads,
-                         "awake": sum(not t["snoozed"] for t in threads),
-                         "snoozed": sum(t["snoozed"] for t in threads),
+                         "waiting": sum(not t["snoozed"] and not t["running"] for t in threads),
                          "running": sum(t["running"] and not t["snoozed"] for t in threads),
+                         "snoozed": sum(t["snoozed"] for t in threads),
                          "truncated": 0})
     return machines
 
@@ -217,9 +221,9 @@ def main(argv):
 
 def report(machines):
     print(json.dumps({
-        "awake": sum(m["awake"] for m in machines),
-        "snoozed": sum(m["snoozed"] for m in machines),
+        "waiting": sum(m["waiting"] for m in machines),
         "running": sum(m["running"] for m in machines),
+        "snoozed": sum(m["snoozed"] for m in machines),
         "offline": [m["label"] for m in machines if not m["ok"]],
         "machines": machines,
     }, ensure_ascii=False))

@@ -6,10 +6,11 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// T3 Inbox: how many T3 Code threads wait on you (not settled, not snoozed),
+// T3 Inbox: how many T3 Code threads wait on you, as T3's sidebar inbox counts
+// them (not settled, not snoozed, not working; delegated threads stay out),
 // on this machine and on the remotes listed in `remotes` (label=ssh-target).
 //
-// Bar: T3 mark + count of awake threads. Hover: awake · snoozed · running.
+// Bar: T3 mark + count of waiting threads. Hover: waiting · snoozed · working.
 // Left click: panel listing the threads per machine; a row opens that thread
 // in the T3 Code desktop app (t3code:// deep link). Right click, or Enter in
 // the panel: focus the T3 Code window (launch it when it is not running).
@@ -43,7 +44,7 @@ Panel {
     readonly property string scriptPath: String(Qt.resolvedUrl("t3-inbox-status")).replace(/^file:\/\//, "")
 
     property bool loaded: false
-    property int awake: 0
+    property int waiting: 0   // T3's inbox section: neither working nor snoozed
     property int snoozed: 0
     property int running: 0
     property var offline: []
@@ -67,7 +68,7 @@ Panel {
             machines = []
             return
         }
-        awake = Number(obj.awake) || 0
+        waiting = Number(obj.waiting) || 0
         snoozed = Number(obj.snoozed) || 0
         running = Number(obj.running) || 0
         offline = Array.isArray(obj.offline) ? obj.offline : []
@@ -97,7 +98,7 @@ Panel {
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
 
     readonly property string tooltip: !loaded ? strings.t("tooltip.unknown")
-        : strings.tn("tooltip.awake", awake).arg(Commons.I18n.formatNumber(awake))
+        : strings.tn("tooltip.awake", waiting).arg(Commons.I18n.formatNumber(waiting))
           + " · " + strings.tn("tooltip.snoozed", snoozed).arg(Commons.I18n.formatNumber(snoozed))
           + (running > 0 ? " · " + strings.tn("tooltip.running", running).arg(Commons.I18n.formatNumber(running)) : "")
           + (offline.length > 0 ? "\n" + strings.t("tooltip.offline").arg(offline.join(", ")) : "")
@@ -130,7 +131,7 @@ Panel {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: text !== ""
-                text: root.loaded && root.awake > 0 ? Commons.I18n.formatNumber(root.awake) : ""
+                text: root.loaded && root.waiting > 0 ? Commons.I18n.formatNumber(root.waiting) : ""
                 textFormat: Text.PlainText
                 color: button.foreground
                 font.family: button.fontFamily
@@ -252,7 +253,7 @@ Panel {
                             anchors.left: parent.left
                             anchors.right: openButton.left
                             anchors.verticalCenter: parent.verticalCenter
-                            text: (root.loaded ? strings.tn("panel.title", root.awake).arg(Commons.I18n.formatNumber(root.awake))
+                            text: (root.loaded ? strings.tn("panel.title", root.waiting).arg(Commons.I18n.formatNumber(root.waiting))
                                                : strings.t("tooltip.unknown"))
                                   + (poller.running ? "  …" : "")
                             font.bold: true
@@ -293,7 +294,7 @@ Panel {
                                 width: parent.width
                                 text: machine.modelData.ok
                                       ? strings.t("panel.machine").arg(String(machine.modelData.label))
-                                            .arg(Commons.I18n.formatNumber(machine.modelData.awake))
+                                            .arg(Commons.I18n.formatNumber(Number(machine.modelData.waiting) || 0))
                                             .arg(Commons.I18n.formatNumber(Number(machine.modelData.running) || 0))
                                             .arg(Commons.I18n.formatNumber(machine.modelData.snoozed))
                                       : strings.t("panel.offline").arg(String(machine.modelData.label))

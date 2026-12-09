@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "prasquier.t3-inbox",
   "name": "T3 Inbox",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Raphael Prasquier",
   "license": "MIT",
   "description": "One number in your bar: the T3 Code threads waiting on you, across your machines. No setup, a glance rather than a dashboard.",
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "T3 Inbox",
-    "description": "Count of awake, unsettled T3 Code threads. Click: list per machine, a row opens the thread. Right click: focus T3 Code.",
+    "description": "Count of T3 Code threads waiting on you, as T3's sidebar inbox shows them. Click: list per machine, a row opens the thread. Right click: focus T3 Code.",
     "category": "AI",
     "allowMultiple": false,
     "defaultSection": "right",

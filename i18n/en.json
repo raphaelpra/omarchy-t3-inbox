@@ -9,8 +9,8 @@
     "other": "%1 snoozed"
   },
   "tooltip.running": {
-    "one": "%1 running",
-    "other": "%1 running"
+    "one": "%1 working",
+    "other": "%1 working"
   },
   "tooltip.offline": "Unreachable: %1",
   "panel.title": {
@@ -18,14 +18,14 @@
     "other": "%1 threads waiting"
   },
   "panel.open": "Open T3 Code",
-  "panel.machine": "%1 · %2 waiting · %3 running · %4 snoozed",
+  "panel.machine": "%1 · %2 waiting · %3 working · %4 snoozed",
   "panel.offline": "%1 · unreachable",
   "panel.empty": "Nothing waiting",
   "panel.snoozed": {
     "one": "%1 snoozed thread",
     "other": "%1 snoozed threads"
   },
-  "panel.summary": "● %1 running · %2 snoozed",
+  "panel.summary": "● %1 working · %2 snoozed",
   "panel.more": {
     "one": "%1 more thread not listed",
     "other": "%1 more threads not listed"

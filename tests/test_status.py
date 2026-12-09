@@ -37,6 +37,9 @@ def make_home(tmp, n_awake, n_snoozed, n_settled=0, title_len=50):
         rows.append((f"t{i}", "x" * title_len, f"2026-01-01T00:00:{i % 60:02d}.000Z", None, None, json.dumps(payload)))
     con.executemany("insert into orchestration_v2_projection_threads values (?,?,?,?,?,?)", rows)
     con.execute("insert into orchestration_v2_projection_runs values ('r0','t0',1,'running')")
+    # A thread delegated from another one: T3 lists it under its parent, never on its own.
+    con.execute("insert into orchestration_v2_projection_threads values ('d0','delegated','2026-01-01',null,null,?)",
+                (json.dumps({"lineage": {"parentThreadId": None}, "delegatedFrom": {"threadId": "t0"}}),))
     con.commit()
     con.close()
 
@@ -48,7 +51,7 @@ class LocalTests(unittest.TestCase):
             os.environ["T3CODE_HOME"] = tmp
             m = status.local()
         self.assertEqual(len(m["threads"]), status.MAX_THREADS)
-        self.assertEqual((m["awake"], m["snoozed"], m["running"], m["truncated"]), (450, 150, 1, 100))
+        self.assertEqual((m["waiting"], m["running"], m["snoozed"], m["truncated"]), (449, 1, 150, 100))
         self.assertTrue(all(len(t["title"]) <= 200 for t in m["threads"]))
         self.assertFalse(m["threads"][0]["snoozed"])  # awake listed first
 
@@ -85,7 +88,7 @@ class RemoteTests(unittest.TestCase):
         self.fake_ssh("exit 255")
         m = status.machine("srv", status.remote, "host")
         self.assertFalse(m["ok"])
-        self.assertEqual(m["awake"], 0)
+        self.assertEqual(m["waiting"], 0)
 
 
 if __name__ == "__main__":
