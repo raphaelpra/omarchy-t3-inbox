@@ -1,6 +1,8 @@
 # T3 Inbox
 
-How many [T3 Code](https://t3.codes) threads wait on you, in the Omarchy bar: threads not settled and not snoozed, on this machine and on your other T3 machines over ssh.
+**One number in your bar: the [T3 Code](https://t3.codes) threads waiting on you.** Not settled, not snoozed, across this machine and your other T3 machines.
+
+No sign-in, no pairing, no setup: install it and the count is there. One click for the list, one click to jump into the thread. It stays small on purpose, a glance rather than a dashboard.
 
 ![T3 Inbox panel: 7 threads waiting across a laptop and a server, with running and snoozed counts](preview.png)
 

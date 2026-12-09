@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "Raphael Prasquier",
   "license": "MIT",
-  "description": "How many T3 Code threads wait on you (not settled, not snoozed), on this machine and over ssh on your other T3 machines.",
+  "description": "One number in your bar: the T3 Code threads waiting on you, across your machines. No setup, a glance rather than a dashboard.",
   "kinds": [
     "bar-widget"
   ],
