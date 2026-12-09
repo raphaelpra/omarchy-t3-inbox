@@ -9,7 +9,7 @@ import qs.Ui
 // T3 Inbox: how many T3 Code threads wait on you (not settled, not snoozed),
 // on this machine and on the remotes listed in `remotes` (label=ssh-target).
 //
-// Bar: inbox glyph + count of awake threads. Hover: awake · snoozed · running.
+// Bar: T3 mark + count of awake threads. Hover: awake · snoozed · running.
 // Left click: panel listing the threads per machine; a row opens that thread
 // in the T3 Code desktop app (t3code:// deep link). Right click, or Enter in
 // the panel: focus the T3 Code window (launch it when it is not running).
@@ -40,7 +40,6 @@ Panel {
     }
     readonly property string scriptPath: String(Qt.resolvedUrl("t3-inbox-status")).replace(/^file:\/\//, "")
 
-    readonly property string icon: "󰚇"
     property bool loaded: false
     property int awake: 0
     property int snoozed: 0
@@ -101,14 +100,41 @@ Panel {
           + (running > 0 ? " · " + strings.tn("tooltip.running", running).arg(Commons.I18n.formatNumber(running)) : "")
           + (offline.length > 0 ? "\n" + strings.t("tooltip.offline").arg(offline.join(", ")) : "")
 
+    // T3 mark, then the count. Drawn over a label-less WidgetButton, which
+    // keeps the bar's hover, tooltip and press feedback: BarIconButton would
+    // put the label left of the mark.
     WidgetButton {
         id: button
         anchors.fill: parent
         bar: root.bar
-        text: root.loaded && root.awake > 0 ? root.icon + " " + Commons.I18n.formatNumber(root.awake) : root.icon
+        text: ""
+        hasVisualContent: true
+        fixedWidth: markRow.implicitWidth + 2 * scaledHorizontalMargin
         tooltipText: root.tooltip
-        foreground: root.loaded && root.offline.length === 0 ? root.barForeground : root.dim
+        dimmed: !root.loaded || root.offline.length > 0
         useActiveColor: false
+
+        Row {
+            id: markRow
+            anchors.centerIn: parent
+            spacing: Style.space(5)
+            scale: button.pressScale
+
+            T3Mark {
+                anchors.verticalCenter: parent.verticalCenter
+                iconSize: Style.bar.iconFont
+                markColor: button.foreground
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text !== ""
+                text: root.loaded && root.awake > 0 ? Commons.I18n.formatNumber(root.awake) : ""
+                textFormat: Text.PlainText
+                color: button.foreground
+                font.family: button.fontFamily
+                font.pixelSize: button.fontSize
+            }
+        }
         onPressed: function(buttonCode) {
             if (buttonCode === Qt.RightButton) root.focusApp()
             else if (buttonCode === Qt.MiddleButton) root.refresh()
@@ -240,6 +266,15 @@ Panel {
                         }
                     }
 
+                    Label {
+                        visible: root.loaded
+                        width: parent.width
+                        text: strings.t("panel.summary")
+                              .arg(Commons.I18n.formatNumber(root.running))
+                              .arg(Commons.I18n.formatNumber(root.snoozed))
+                        color: root.dim
+                    }
+
                     Repeater {
                         model: root.machines
 
@@ -257,6 +292,7 @@ Panel {
                                 text: machine.modelData.ok
                                       ? strings.t("panel.machine").arg(String(machine.modelData.label))
                                             .arg(Commons.I18n.formatNumber(machine.modelData.awake))
+                                            .arg(Commons.I18n.formatNumber(machine.awakeThreads.filter(function(t) { return t.running }).length))
                                             .arg(Commons.I18n.formatNumber(machine.modelData.snoozed))
                                       : strings.t("panel.offline").arg(String(machine.modelData.label))
                                 foreground: root.foreground

@@ -1,13 +1,29 @@
 {
   "tooltip.unknown": "T3 Inbox: not read yet",
-  "tooltip.awake": { "one": "%1 thread waiting", "other": "%1 threads waiting" },
-  "tooltip.snoozed": { "one": "%1 snoozed", "other": "%1 snoozed" },
-  "tooltip.running": { "one": "%1 running", "other": "%1 running" },
+  "tooltip.awake": {
+    "one": "%1 thread waiting",
+    "other": "%1 threads waiting"
+  },
+  "tooltip.snoozed": {
+    "one": "%1 snoozed",
+    "other": "%1 snoozed"
+  },
+  "tooltip.running": {
+    "one": "%1 running",
+    "other": "%1 running"
+  },
   "tooltip.offline": "Unreachable: %1",
-  "panel.title": { "one": "%1 thread waiting", "other": "%1 threads waiting" },
+  "panel.title": {
+    "one": "%1 thread waiting",
+    "other": "%1 threads waiting"
+  },
   "panel.open": "Open T3 Code",
-  "panel.machine": "%1 · %2 waiting · %3 snoozed",
+  "panel.machine": "%1 · %2 waiting · %3 running · %4 snoozed",
   "panel.offline": "%1 · unreachable",
   "panel.empty": "Nothing waiting",
-  "panel.snoozed": { "one": "%1 snoozed thread", "other": "%1 snoozed threads" }
+  "panel.snoozed": {
+    "one": "%1 snoozed thread",
+    "other": "%1 snoozed threads"
+  },
+  "panel.summary": "● %1 running · %2 snoozed"
 }

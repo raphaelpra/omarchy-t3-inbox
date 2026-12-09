@@ -2,8 +2,8 @@
 
 How many [T3 Code](https://t3.codes) threads wait on you, in the Omarchy bar: threads not settled and not snoozed, on this machine and on your other T3 machines over ssh.
 
-- **Bar:** inbox glyph + count of waiting threads. Hover: waiting · snoozed · running.
-- **Click:** a panel listing the waiting threads per machine (● running, 󰐃 pinned). A row opens that thread in the T3 Code desktop app (`t3code://threads/<environment>/<thread>`). `s` or the footer shows snoozed threads with their wake time.
+- **Bar:** T3 mark + count of waiting threads. Hover: waiting · snoozed · running.
+- **Click:** a panel with the running and snoozed counts, then the waiting threads per machine (● running, 󰐃 pinned). A row opens that thread in the T3 Code desktop app (`t3code://threads/<environment>/<thread>`). `s` or the footer shows snoozed threads with their wake time.
 - **Right click** (or Enter in the panel): focus the T3 Code window, or launch it.
 - **Middle click** (or `r`): refresh now. Otherwise it refreshes every 30 s and on each open.
 
