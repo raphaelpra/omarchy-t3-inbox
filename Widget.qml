@@ -10,7 +10,9 @@ import qs.Ui
 // them (not settled, not snoozed, not working; delegated threads stay out),
 // on this machine and on the remotes listed in `remotes` (label=ssh-target).
 //
-// Bar: T3 mark + count of waiting threads. Hover: waiting · snoozed · working.
+// Bar: T3 mark + count of waiting threads. The mark turns accent while an active
+// thread is newly done and unread, and pulses while one waits on your input or
+// approval. Hover: waiting · unread · needs input · snoozed · working.
 // Left click: panel listing the threads per machine; a row opens that thread
 // in the T3 Code desktop app (t3code:// deep link). Right click, or Enter in
 // the panel: focus the T3 Code window (launch it when it is not running).
@@ -45,6 +47,8 @@ Panel {
 
     property bool loaded: false
     property int waiting: 0   // T3's inbox section: neither working nor snoozed
+    property int unread: 0    // newly done and unread, not snoozed, working, or settled
+    property int needsInput: 0 // waiting on your input or approval, not snoozed or working
     property int snoozed: 0
     property int running: 0
     property var offline: []
@@ -69,6 +73,8 @@ Panel {
             return
         }
         waiting = Number(obj.waiting) || 0
+        unread = Number(obj.unread) || 0
+        needsInput = Number(obj.needsInput) || 0
         snoozed = Number(obj.snoozed) || 0
         running = Number(obj.running) || 0
         offline = Array.isArray(obj.offline) ? obj.offline : []
@@ -99,6 +105,8 @@ Panel {
 
     readonly property string tooltip: !loaded ? strings.t("tooltip.unknown")
         : strings.tn("tooltip.awake", waiting).arg(Commons.I18n.formatNumber(waiting))
+          + (unread > 0 ? " · " + strings.tn("tooltip.unread", unread).arg(Commons.I18n.formatNumber(unread)) : "")
+          + (needsInput > 0 ? " · " + strings.tn("tooltip.needsInput", needsInput).arg(Commons.I18n.formatNumber(needsInput)) : "")
           + " · " + strings.tn("tooltip.snoozed", snoozed).arg(Commons.I18n.formatNumber(snoozed))
           + (running > 0 ? " · " + strings.tn("tooltip.running", running).arg(Commons.I18n.formatNumber(running)) : "")
           + (offline.length > 0 ? "\n" + strings.t("tooltip.offline").arg(offline.join(", ")) : "")
@@ -124,9 +132,21 @@ Panel {
             scale: button.pressScale
 
             T3Mark {
+                id: t3mark
                 anchors.verticalCenter: parent.verticalCenter
                 iconSize: Style.bar.iconFont
-                markColor: button.foreground
+                markColor: root.loaded && (root.needsInput > 0 || root.unread > 0)
+                           ? Commons.Color.accent : button.foreground
+
+                // Input and approval wait on you, so they breathe; unread done stays solid.
+                SequentialAnimation on opacity {
+                    running: root.loaded && root.needsInput > 0
+                    loops: Animation.Infinite
+                    alwaysRunToEnd: true
+                    NumberAnimation { from: 1.0; to: 0.35; duration: 650; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.35; to: 1.0; duration: 650; easing.type: Easing.InOutSine }
+                    onStopped: t3mark.opacity = 1
+                }
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -177,8 +197,10 @@ Panel {
                 id: mark
                 anchors.verticalCenter: parent.verticalCenter
                 width: Style.space(14)
-                text: row.thread.running ? "●" : (row.thread.pinned ? "󰐃" : "")
-                color: row.thread.running ? Commons.Color.accent : root.dim
+                text: row.thread.needsInput ? "?" : (row.thread.unread ? "✓"
+                      : (row.thread.running ? "●" : (row.thread.pinned ? "󰐃" : "")))
+                color: row.thread.needsInput || row.thread.unread || row.thread.running
+                       ? Commons.Color.accent : root.dim
             }
             Label {
                 id: wake
@@ -273,6 +295,8 @@ Panel {
                         visible: root.loaded
                         width: parent.width
                         text: strings.t("panel.summary")
+                              .arg(Commons.I18n.formatNumber(root.needsInput))
+                              .arg(Commons.I18n.formatNumber(root.unread))
                               .arg(Commons.I18n.formatNumber(root.running))
                               .arg(Commons.I18n.formatNumber(root.snoozed))
                         color: root.dim
@@ -295,8 +319,10 @@ Panel {
                                 text: machine.modelData.ok
                                       ? strings.t("panel.machine").arg(String(machine.modelData.label))
                                             .arg(Commons.I18n.formatNumber(Number(machine.modelData.waiting) || 0))
+                                            .arg(Commons.I18n.formatNumber(Number(machine.modelData.needsInput) || 0))
+                                            .arg(Commons.I18n.formatNumber(Number(machine.modelData.unread) || 0))
                                             .arg(Commons.I18n.formatNumber(Number(machine.modelData.running) || 0))
-                                            .arg(Commons.I18n.formatNumber(machine.modelData.snoozed))
+                                            .arg(Commons.I18n.formatNumber(Number(machine.modelData.snoozed) || 0))
                                       : strings.t("panel.offline").arg(String(machine.modelData.label))
                                 foreground: root.foreground
                                 fontFamily: root.fontFamily
