@@ -4,6 +4,14 @@
     "one": "%1 thread waiting",
     "other": "%1 threads waiting"
   },
+  "tooltip.unread": {
+    "one": "%1 unread thread",
+    "other": "%1 unread threads"
+  },
+  "tooltip.needsInput": {
+    "one": "%1 thread needs input",
+    "other": "%1 threads need input"
+  },
   "tooltip.snoozed": {
     "one": "%1 snoozed",
     "other": "%1 snoozed"
@@ -18,14 +26,14 @@
     "other": "%1 threads waiting"
   },
   "panel.open": "Open T3 Code",
-  "panel.machine": "%1 · %2 waiting · %3 working · %4 snoozed",
+  "panel.machine": "%1 · %2 waiting · %3 awaiting input · %4 unread · %5 working · %6 snoozed",
   "panel.offline": "%1 · unreachable",
   "panel.empty": "Nothing waiting",
   "panel.snoozed": {
     "one": "%1 snoozed thread",
     "other": "%1 snoozed threads"
   },
-  "panel.summary": "● %1 working · %2 snoozed",
+  "panel.summary": "%1 awaiting input · %2 unread · ● %3 working · %4 snoozed",
   "panel.more": {
     "one": "%1 more thread not listed",
     "other": "%1 more threads not listed"

@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Print the T3 Code Inbox (threads not settled) of this machine and of ssh remotes, as one JSON line.
+"""Print the T3 Code Inbox (top-level threads not settled) of this machine and of ssh remotes, as one JSON line.
 
 Read-only: opens T3's statev2.sqlite with mode=ro locally, and runs `sqlite3 -readonly -json`
 over ssh (BatchMode) on each remote. Never writes anything.
+
+Each thread is also marked `unread` (T3's Done state: the presented run completed after the
+last visit, is not quiet, and the thread is not snoozed, working, or waiting on input) and
+`needsInput` (a pending runtime request waits on the user; not snoozed or working).
 
 Usage: t3-inbox-status [--demo] [label=ssh-target ...]
 
@@ -22,6 +26,106 @@ from datetime import datetime, timezone
 # computed over every matching thread before LIMIT, so they stay exact; only the listed
 # rows are capped, and every field is cut to size inside SQLite.
 MAX_THREADS = 500
+# Whitespace trimmed from messages by T3's read model (`trimmedMessageText`).
+WS = "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)"
+
+
+def trimmed(alias):
+    return f"trim(json_extract({alias}.payload_json, '$.text'), {WS})"
+
+
+def silent_run(r):
+    """T3's isSilentShellRun: an idle-compaction run that does not present to the sidebar."""
+    return f"""(
+      {r}.status <> 'failed'
+      and exists (
+        select 1 from orchestration_v2_projection_messages prompt
+        where prompt.message_id = json_extract({r}.payload_json, '$.userMessageId')
+          and prompt.role = 'user'
+          and lower({trimmed("prompt")}) = '/compact'
+          and coalesce(json_array_length(prompt.payload_json, '$.attachments'), 0) = 0
+          and (
+            json_extract(prompt.payload_json, '$.idleCompaction') is not null
+            or (
+              json_extract(prompt.payload_json, '$.createdBy') = 'agent'
+              and json_extract(prompt.payload_json, '$.creationSource') = 'server'
+            )
+          )
+      )
+      and not exists (
+        select 1 from orchestration_v2_projection_turn_items compaction
+        where compaction.thread_id = {r}.thread_id
+          and compaction.run_id = {r}.run_id
+          and compaction.type = 'compaction'
+          and compaction.status = 'failed'
+      )
+    )"""
+
+
+def presented_run_id(t):
+    """T3's presentedShellRunId: the run its sidebar treats as the thread's latest."""
+    return f"""(
+      select candidate.run_id
+      from orchestration_v2_projection_runs candidate
+      where candidate.thread_id = {t}.thread_id
+        and not (
+          candidate.status = 'queued'
+          and json_extract(candidate.payload_json, '$.queueHeld') = 1
+        )
+        and not (
+          candidate.status = 'cancelled'
+          and json_extract(candidate.payload_json, '$.startedAt') is null
+          and candidate.completed_at is not null
+          and exists (
+            select 1 from orchestration_v2_projection_runs earlier
+            where earlier.thread_id = candidate.thread_id
+              and earlier.ordinal < candidate.ordinal
+              and earlier.status <> 'queued'
+              and not {silent_run("earlier")}
+              and (
+                earlier.completed_at is null
+                or julianday(earlier.completed_at) >= julianday(candidate.completed_at)
+              )
+          )
+        )
+        and not {silent_run("candidate")}
+      order by candidate.ordinal desc, candidate.run_id desc
+      limit 1
+    )"""
+
+
+def quiet_run(r):
+    """T3's latestRunQuiet: a scheduled-task completion with nothing user-visible."""
+    return f"""(
+      {r}.status = 'completed'
+      and json_extract({r}.payload_json, '$.output') is null
+      and exists (
+        select 1 from orchestration_v2_projection_messages prompt
+        where prompt.message_id = json_extract({r}.payload_json, '$.userMessageId')
+          and json_extract(prompt.payload_json, '$.scheduledTaskId') is not null
+      )
+      and not exists (
+        select 1 from orchestration_v2_projection_messages said
+        where said.run_id = {r}.run_id
+          and said.message_id <> json_extract({r}.payload_json, '$.userMessageId')
+          and (
+            {trimmed("said")} <> ''
+            or coalesce(json_array_length(said.payload_json, '$.attachments'), 0) > 0
+          )
+      )
+      and not exists (
+        select 1 from orchestration_v2_projection_turn_items shown
+        where shown.run_id = {r}.run_id
+          and shown.type = 'dynamic_tool'
+          and shown.status = 'completed'
+          and (
+            shown.payload_json like '%sentMessage%'
+            or shown.payload_json like '%htmlRender%'
+          )
+      )
+    )"""
+
+
 SQL = f"""
 with inbox as (
   select t.thread_id as id,
@@ -29,29 +133,58 @@ with inbox as (
          t.updated_at as updatedAt,
          json_extract(t.payload_json, '$.snoozedUntil') as snoozedUntil,
          json_extract(t.payload_json, '$.pinnedAt') is not null as pinned,
-         (select r.status from orchestration_v2_projection_runs r
-           where r.thread_id = t.thread_id order by r.ordinal desc limit 1) as status
+         json_extract(t.payload_json, '$.lastVisitedAt') as lastVisitedAt,
+         {presented_run_id("t")} as run_id,
+         exists (
+           select 1 from orchestration_v2_projection_runtime_requests request
+           where request.thread_id = t.thread_id
+             and request.status = 'pending'
+             and request.kind <> 'auth_refresh'
+         ) as pendingRequest
     from orchestration_v2_projection_threads t
    where t.deleted_at is null and t.archived_at is null
      and coalesce(json_extract(t.payload_json, '$.settledOverride'), '') <> 'settled'
      and json_extract(t.payload_json, '$.lineage.parentThreadId') is null
      and json_extract(t.payload_json, '$.delegatedFrom') is null
-), tagged as (
+), with_run as (
+  select i.*,
+         r.status as runStatus,
+         r.completed_at as runCompletedAt,
+         {quiet_run("r")} as runQuiet
+    from inbox i
+    left join orchestration_v2_projection_runs r on r.run_id = i.run_id
+), base as (
   select *,
          coalesce(snoozedUntil > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 0) as snoozed,
-         coalesce(status in ('preparing', 'queued', 'starting', 'running', 'waiting'), 0) as running
-    from inbox
+         coalesce(runStatus in ('preparing', 'queued', 'starting', 'running', 'waiting'), 0) as running,
+         coalesce(
+           runStatus = 'completed'
+           and runCompletedAt is not null
+           and lastVisitedAt is not null
+           and julianday(runCompletedAt) > julianday(lastVisitedAt)
+           and not coalesce(runQuiet, 0),
+           0
+         ) as rawUnread,
+         coalesce(pendingRequest, 0) as rawNeedsInput
+    from with_run
+), tagged as (
+  select *,
+         (rawNeedsInput and not snoozed) as needsInput,
+         (rawUnread and not snoozed and not rawNeedsInput) as unread
+    from base
 )
 select substr(id, 1, 256) as id,
        substr(title, 1, 200) as title,
        case when snoozed then substr(snoozedUntil, 1, 32) end as snoozedUntil,
-       pinned, snoozed, running,
+       pinned, snoozed, running, unread, needsInput,
        substr(updatedAt, 1, 32) as updatedAt,
        count(*) over () as total,
        sum(snoozed) over () as snoozedTotal,
-       sum(running and not snoozed) over () as runningTotal
+       sum(running and not snoozed) over () as runningTotal,
+       sum(unread) over () as unreadTotal,
+       sum(needsInput) over () as needsInputTotal
   from tagged
- order by snoozed, running, pinned desc, updatedAt desc
+ order by needsInput desc, unread desc, snoozed, running, pinned desc, updatedAt desc
  limit {MAX_THREADS}
 """
 TARGET_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,127}$")
@@ -81,15 +214,21 @@ def summarize(rows, env_id):
             "snoozedUntil": str(r.get("snoozedUntil") or "")[:32] if snoozed else None,
             "pinned": bool(r.get("pinned")),
             "running": bool(r.get("running")),
+            "unread": bool(r.get("unread")),
+            "needsInput": bool(r.get("needsInput")),
             "updatedAt": str(r.get("updatedAt") or "")[:32],
             "url": f"t3code://threads/{env_id}/{tid}" if env_id and tid else "",
         })
     snoozed = int(first.get("snoozedTotal") or 0)
     running = int(first.get("runningTotal") or 0)
+    unread = int(first.get("unreadTotal") or 0)
+    needs_input = int(first.get("needsInputTotal") or 0)
     return {
         "threads": threads,
         "waiting": total - snoozed - running,  # T3's inbox: neither working nor snoozed
         "running": running,
+        "unread": unread,
+        "needsInput": needs_input,
         "snoozed": snoozed,
         "truncated": max(0, total - len(threads)),
     }
@@ -160,25 +299,26 @@ def machine(label, fn, *args):
         return {"label": label, "ok": True, **fn(*args)}
     except Exception as e:  # report, never crash the bar
         return {"label": label, "ok": False, "error": type(e).__name__, "threads": [],
-                "waiting": 0, "running": 0, "snoozed": 0, "truncated": 0}
+                "waiting": 0, "running": 0, "unread": 0, "needsInput": 0, "snoozed": 0, "truncated": 0}
 
 
+# (title, snoozed, running, pinned, unread, needsInput)
 DEMO = {
     "laptop": [
-        ("Fix flaky checkout test", False, True, False),
-        ("Review onboarding copy", False, False, True),
-        ("Draft Q1 roadmap notes", False, False, False),
-        ("Pick a charting library", False, False, False),
-        ("Renew TLS certificates", True, False, False),
-        ("Write release notes for 2.4", True, False, False),
+        ("Fix flaky checkout test", False, False, False, True, False),
+        ("Review onboarding copy", False, False, True, False, True),
+        ("Draft Q1 roadmap notes", False, False, False, False, False),
+        ("Pick a charting library", False, False, False, False, False),
+        ("Renew TLS certificates", True, False, False, False, False),
+        ("Write release notes for 2.4", True, False, False, False, False),
     ],
     "server": [
-        ("Migrate backups to new bucket", False, True, False),
-        ("Answer support ticket about exports", False, False, False),
-        ("Clean up stale preview deployments", False, False, False),
-        ("Rotate API keys", True, False, False),
-        ("Benchmark the search index", True, False, False),
-        ("Plan the database upgrade", True, False, False),
+        ("Migrate backups to new bucket", False, True, False, False, False),
+        ("Answer support ticket about exports", False, False, False, False, True),
+        ("Clean up stale preview deployments", False, False, False, False, False),
+        ("Rotate API keys", True, False, False, False, False),
+        ("Benchmark the search index", True, False, False, False, False),
+        ("Plan the database upgrade", True, False, False, False, False),
     ],
 }
 
@@ -189,17 +329,21 @@ def demo():
     machines = []
     for m, (label, rows) in enumerate(DEMO.items()):
         threads = []
-        for i, (title, snoozed, running, pinned) in enumerate(rows):
+        for i, (title, snoozed, running, pinned, unread, needs_input) in enumerate(rows):
             wake = now + timedelta(days=1 + i % 3, hours=9 - now.hour) if snoozed else None
             threads.append({
                 "id": f"demo-{m}-{i}", "title": title, "snoozed": snoozed,
                 "snoozedUntil": wake.isoformat().replace("+00:00", "Z") if wake else None,
-                "pinned": pinned, "running": running, "updatedAt": "", "url": "",
+                "pinned": pinned, "running": running, "unread": unread, "needsInput": needs_input,
+                "updatedAt": "", "url": "",
             })
-        threads.sort(key=lambda t: (t["snoozed"], t["running"], not t["pinned"]))  # same order as the SQL
+        threads.sort(key=lambda t: (not t["needsInput"], not t["unread"], t["snoozed"], t["running"],
+                                    not t["pinned"]))  # same order as the SQL
         machines.append({"label": label, "ok": True, "threads": threads,
                          "waiting": sum(not t["snoozed"] and not t["running"] for t in threads),
                          "running": sum(t["running"] and not t["snoozed"] for t in threads),
+                         "unread": sum(t["unread"] for t in threads),
+                         "needsInput": sum(t["needsInput"] for t in threads),
                          "snoozed": sum(t["snoozed"] for t in threads),
                          "truncated": 0})
     return machines
@@ -223,6 +367,8 @@ def report(machines):
     print(json.dumps({
         "waiting": sum(m["waiting"] for m in machines),
         "running": sum(m["running"] for m in machines),
+        "unread": sum(m["unread"] for m in machines),
+        "needsInput": sum(m["needsInput"] for m in machines),
         "snoozed": sum(m["snoozed"] for m in machines),
         "offline": [m["label"] for m in machines if not m["ok"]],
         "machines": machines,

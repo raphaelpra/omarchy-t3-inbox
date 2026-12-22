@@ -4,6 +4,14 @@
     "one": "%1 thread en attente",
     "other": "%1 threads en attente"
   },
+  "tooltip.unread": {
+    "one": "%1 thread non lu",
+    "other": "%1 threads non lus"
+  },
+  "tooltip.needsInput": {
+    "one": "%1 thread attend une réponse",
+    "other": "%1 threads attendent une réponse"
+  },
   "tooltip.snoozed": {
     "one": "%1 endormi",
     "other": "%1 endormis"
@@ -18,14 +26,14 @@
     "other": "%1 threads en attente"
   },
   "panel.open": "Ouvrir T3 Code",
-  "panel.machine": "%1 · %2 en attente · %3 en cours · %4 endormis",
+  "panel.machine": "%1 · %2 en attente · %3 en attente de réponse · %4 non lus · %5 en cours · %6 endormis",
   "panel.offline": "%1 · injoignable",
   "panel.empty": "Rien en attente",
   "panel.snoozed": {
     "one": "%1 thread endormi",
     "other": "%1 threads endormis"
   },
-  "panel.summary": "● %1 en cours · %2 endormis",
+  "panel.summary": "%1 en attente de réponse · %2 non lus · ● %3 en cours · %4 endormis",
   "panel.more": {
     "one": "%1 thread de plus non listé",
     "other": "%1 threads de plus non listés"
