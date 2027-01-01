@@ -4,6 +4,10 @@
 Read-only: opens T3's statev2.sqlite with mode=ro locally, and runs `sqlite3 -readonly -json`
 over ssh (BatchMode) on each remote. Never writes anything.
 
+A completed latest run still counts as working while T3 has pending background work (running
+subagents or background tools, undelivered subagent results, awaited provider tasks or PR
+watches).
+
 Usage: t3-inbox-status [--demo] [label=ssh-target ...]
 
 --demo prints made-up threads instead of reading T3 (for screenshots and trying it out).
@@ -22,6 +26,102 @@ from datetime import datetime, timezone
 # computed over every matching thread before LIMIT, so they stay exact; only the listed
 # rows are capped, and every field is cut to size inside SQLite.
 MAX_THREADS = 500
+
+
+def pr_watch_holds(alias):
+    """T3's pullRequestWatchTasks: a watched PR also holds completion while awaited."""
+    return f"""exists (
+      select 1
+      from json_each(coalesce(json_extract({alias}.payload_json, '$.pullRequests'), '[]')) watched
+      where json_type(watched.value, '$.watch') = 'object'
+        and coalesce(json_extract(watched.value, '$.source'), '') <> 'stack-dismissed'
+        and not (
+          coalesce(json_type(watched.value, '$.watch.checksPending'), '') = 'false'
+          and coalesce(json_extract(watched.value, '$.watch.until'), '') <> 'merged'
+          and coalesce(json_extract(watched.value, '$.snapshot.state'), '') <> 'merged'
+        )
+    )"""
+
+
+def pending_turn_item_holds(tid):
+    """T3's pendingBackgroundTurnItems: active subagents and background tools hold completion."""
+    return f"""exists (
+      select 1
+      from orchestration_v2_projection_turn_items pending
+      left join orchestration_v2_projection_runs owner_run on owner_run.run_id = pending.run_id
+      where pending.thread_id = {tid}
+        and pending.type in ('subagent', 'dynamic_tool')
+        and pending.status in ('pending', 'running', 'waiting')
+        and not (
+          pending.type = 'dynamic_tool'
+          and coalesce(json_type(pending.payload_json, '$.input.persistent'), '') = 'true'
+        )
+        and (pending.run_id is null or owner_run.status <> 'rolled_back')
+    )"""
+
+
+def provider_work_needs_user_action(tid, active_provider):
+    """T3's waitsOnUserAction: any pending background task needing the user keeps the thread waiting."""
+    return f"""exists (
+      select 1
+      from orchestration_v2_projection_provider_threads provider
+      cross join json_each(coalesce(json_extract(provider.payload_json, '$.pendingBackgroundTasks'), '[]')) task
+      where (
+          provider.thread_id = {tid}
+          or (
+            coalesce(provider.thread_id, '') = ''
+            and json_extract(provider.payload_json, '$.appThreadId') = {tid}
+          )
+        )
+        and ({active_provider} is null or provider.provider_thread_id = {active_provider})
+        and length(coalesce(json_extract(task.value, '$.taskId'), '')) > 0
+        and json_type(task.value, '$.needsUserAction') = 'true'
+    )"""
+
+
+def owed_delivery_holds(tid):
+    """T3's shell query: a finished app-owned subagent whose result is not delivered yet holds."""
+    return f"""exists (
+      select 1
+      from orchestration_v2_projection_subagents task
+      join orchestration_v2_projection_runs task_run on task_run.run_id = task.run_id
+      join orchestration_v2_projection_turn_items item
+        on item.node_id = task.subagent_id
+       and item.thread_id = task.thread_id
+       and item.type = 'subagent'
+      where task.thread_id = {tid}
+        and task.status in ('completed', 'interrupted', 'failed', 'cancelled')
+        and task_run.status <> 'rolled_back'
+        and task.completion_delivery_state in ('claimed', 'pending')
+        and task.origin = 'app_owned'
+        and item.status in ('completed', 'interrupted', 'failed', 'cancelled')
+        and json_extract(task_run.payload_json, '$.delegatedCompletion.disposition') = 'open'
+        and json_extract(task_run.payload_json, '$.delegatedCompletion.delivery.messageId') is not null
+    )"""
+
+
+def provider_work_holds(tid, active_provider):
+    """T3's provider pendingBackgroundTasks: awaited tasks and subagents/background tasks hold."""
+    return f"""exists (
+      select 1
+      from orchestration_v2_projection_provider_threads provider
+      cross join json_each(coalesce(json_extract(provider.payload_json, '$.pendingBackgroundTasks'), '[]')) task
+      where (
+          provider.thread_id = {tid}
+          or (
+            coalesce(provider.thread_id, '') = ''
+            and json_extract(provider.payload_json, '$.appThreadId') = {tid}
+          )
+        )
+        and ({active_provider} is null or provider.provider_thread_id = {active_provider})
+        and length(coalesce(json_extract(task.value, '$.taskId'), '')) > 0
+        and (
+          json_type(task.value, '$.awaited') = 'true'
+          or json_extract(task.value, '$.kind') in ('subagent', 'background_task')
+        )
+    )"""
+
+
 SQL = f"""
 with inbox as (
   select t.thread_id as id,
@@ -29,6 +129,8 @@ with inbox as (
          t.updated_at as updatedAt,
          json_extract(t.payload_json, '$.snoozedUntil') as snoozedUntil,
          json_extract(t.payload_json, '$.pinnedAt') is not null as pinned,
+         json_extract(t.payload_json, '$.activeProviderThreadId') as activeProviderThreadId,
+         {pr_watch_holds("t")} as prWatchHolds,
          (select r.status from orchestration_v2_projection_runs r
            where r.thread_id = t.thread_id order by r.ordinal desc limit 1) as status
     from orchestration_v2_projection_threads t
@@ -36,11 +138,31 @@ with inbox as (
      and coalesce(json_extract(t.payload_json, '$.settledOverride'), '') <> 'settled'
      and json_extract(t.payload_json, '$.lineage.parentThreadId') is null
      and json_extract(t.payload_json, '$.delegatedFrom') is null
-), tagged as (
+), base as (
   select *,
          coalesce(snoozedUntil > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 0) as snoozed,
-         coalesce(status in ('preparing', 'queued', 'starting', 'running', 'waiting'), 0) as running
+         case
+           when status is null or status = 'rolled_back' then coalesce(prWatchHolds, 0)
+           when status in ('cancelled', 'completed', 'failed', 'interrupted', 'waiting') then (
+             coalesce(prWatchHolds, 0)
+             or {pending_turn_item_holds("inbox.id")}
+             or {owed_delivery_holds("inbox.id")}
+             or {provider_work_holds("inbox.id", "inbox.activeProviderThreadId")}
+           )
+           else 0
+         end as pendingBackground,
+         {provider_work_needs_user_action("inbox.id", "inbox.activeProviderThreadId")} as pendingUserAction
     from inbox
+), tagged as (
+  select *,
+         case
+           when status in ('preparing', 'queued', 'starting', 'running', 'waiting') then 1
+           when coalesce(pendingBackground, 0)
+             and not coalesce(pendingUserAction, 0)
+             and coalesce(status, '') <> 'failed' then 1
+           else 0
+         end as running
+    from base
 )
 select substr(id, 1, 256) as id,
        substr(title, 1, 200) as title,
