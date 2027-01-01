@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "prasquier.t3-inbox",
   "name": "T3 Inbox",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "author": "Raphael Prasquier",
   "license": "MIT",
-  "description": "One number in your bar: the T3 Code threads waiting on you, across your machines. No setup, a glance rather than a dashboard.",
+  "description": "One number in your bar: the T3 Code threads waiting on you, across your machines. The T3 mark turns accent for unread done threads and pulses when a thread needs your input or approval.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "T3 Inbox",
-    "description": "Count of T3 Code threads waiting on you, as T3's sidebar inbox shows them. Click: list per machine, a row opens the thread. Right click: focus T3 Code.",
+    "description": "Count of T3 Code threads waiting on you, as T3's sidebar inbox shows them; the mark turns accent for unread done threads and pulses for pending input or approval. Click: list per machine, a row opens the thread. Right click: focus T3 Code.",
     "category": "AI",
     "allowMultiple": false,
     "defaultSection": "right",
