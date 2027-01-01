@@ -214,13 +214,19 @@ class LocalTests(unittest.TestCase):
             add_thread(con, "nawait", "unawaited command", extra={"activeProviderThreadId": "p4"})
             add_run(con, "nawait", 1, "completed", completed=T1)
             add_provider_thread(con, "p4", "nawait", [{"taskId": "task-d", "kind": "command"}])
+            # A pending background task needing user action keeps the thread waiting.
+            add_thread(con, "action", "sign-in needed", extra={"activeProviderThreadId": "p5"})
+            add_run(con, "action", 1, "completed", completed=T1)
+            add_provider_thread(con, "p5", "action", [
+                {"taskId": "task-e", "kind": "command", "awaited": True, "needsUserAction": True},
+            ])
             con.commit(); con.close()
             m = local_for(tmp)
-        self.assertEqual((m["running"], m["waiting"]), (3, 5))
+        self.assertEqual((m["running"], m["waiting"]), (3, 6))
         by_id = {t["id"]: t for t in m["threads"]}
         for tid in ("tool", "prov", "await"):
             self.assertTrue(by_id[tid]["running"], tid)
-        for tid in ("persist", "cmd", "rb", "other", "nawait"):
+        for tid in ("persist", "cmd", "rb", "other", "nawait", "action"):
             self.assertFalse(by_id[tid]["running"], tid)
 
     def test_watched_pull_request_holds_only_while_awaited(self):

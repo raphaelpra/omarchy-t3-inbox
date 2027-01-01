@@ -60,6 +60,25 @@ def pending_turn_item_holds(tid):
     )"""
 
 
+def provider_work_needs_user_action(tid, active_provider):
+    """T3's waitsOnUserAction: any pending background task needing the user keeps the thread waiting."""
+    return f"""exists (
+      select 1
+      from orchestration_v2_projection_provider_threads provider
+      cross join json_each(coalesce(json_extract(provider.payload_json, '$.pendingBackgroundTasks'), '[]')) task
+      where (
+          provider.thread_id = {tid}
+          or (
+            coalesce(provider.thread_id, '') = ''
+            and json_extract(provider.payload_json, '$.appThreadId') = {tid}
+          )
+        )
+        and ({active_provider} is null or provider.provider_thread_id = {active_provider})
+        and length(coalesce(json_extract(task.value, '$.taskId'), '')) > 0
+        and json_type(task.value, '$.needsUserAction') = 'true'
+    )"""
+
+
 def owed_delivery_holds(tid):
     """T3's shell query: a finished app-owned subagent whose result is not delivered yet holds."""
     return f"""exists (
@@ -131,13 +150,16 @@ with inbox as (
              or {provider_work_holds("inbox.id", "inbox.activeProviderThreadId")}
            )
            else 0
-         end as pendingBackground
+         end as pendingBackground,
+         {provider_work_needs_user_action("inbox.id", "inbox.activeProviderThreadId")} as pendingUserAction
     from inbox
 ), tagged as (
   select *,
          case
            when status in ('preparing', 'queued', 'starting', 'running', 'waiting') then 1
-           when coalesce(pendingBackground, 0) and coalesce(status, '') <> 'failed' then 1
+           when coalesce(pendingBackground, 0)
+             and not coalesce(pendingUserAction, 0)
+             and coalesce(status, '') <> 'failed' then 1
            else 0
          end as running
     from base
